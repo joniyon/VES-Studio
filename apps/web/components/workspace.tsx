@@ -576,7 +576,6 @@ function WorkspaceInner() {
                 <Badge variant={counts.ERROR ? "destructive" : "outline"}>{counts.ERROR} errors</Badge>
                 <Badge variant="secondary">{counts.WARNING} warnings</Badge>
                 {excluded.length > 0 && <Badge variant="outline">{excluded.length} excluded</Badge>}
-                <Button size="sm" className="ml-auto" onClick={() => setTab("curve")}>View curve</Button>
               </div>
               <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
                 <Card>
@@ -759,7 +758,6 @@ function WorkspaceInner() {
                           : `Equivalent models: ${eq.note ?? "not computed."}`}
                       </p>
                     )}
-                    <Button className="mt-3" size="sm" onClick={() => setTab("interpretation")}>Interpret layers →</Button>
                   </CardContent>
                 </Card>
                 <Card>

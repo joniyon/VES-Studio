@@ -14,7 +14,7 @@ export type StatusInfo = {
   run?: string;
 };
 
-/** Bottom-left monospace status; the copy button puts the same text on the clipboard. */
+/** Sidebar monospace status; the copy button puts the same text on the clipboard. */
 export function StatusPanel({ info }: { info: StatusInfo }) {
   const toast = useToast();
   const rows: [string, string][] = [
@@ -30,13 +30,13 @@ export function StatusPanel({ info }: { info: StatusInfo }) {
     catch { toast({ kind: "warning", text: "Could not copy: clipboard access was blocked." }); }
   };
   return (
-    <section aria-label="Status" className="absolute bottom-3 left-14 z-20 rounded-xl border bg-popover/95 px-3 py-2 font-mono text-[11px] leading-5 text-popover-foreground shadow-[var(--shadow-float)] backdrop-blur max-md:hidden">
+    <section aria-label="Status" className="rounded-lg border bg-background px-3 py-2 font-mono text-[11px] leading-5">
       <div className="flex items-start gap-3">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-muted-foreground">{k}</dt>
-              <dd className="max-w-64 truncate" title={v}>{k === "api" ? <><span className={info.api === "connected" ? "text-success" : info.api === "unavailable" ? "text-destructive" : "text-muted-foreground"}>●</span> {v}</> : v}</dd>
+              <dd className="max-w-40 truncate" title={v}>{k === "api" ? <><span className={info.api === "connected" ? "text-success" : info.api === "unavailable" ? "text-destructive" : "text-muted-foreground"}>●</span> {v}</> : v}</dd>
             </div>
           ))}
         </dl>

@@ -15,10 +15,7 @@ export function SubBar({ projectName, stationId, runLabel }: { projectName: stri
           ))}
         </ol>
       </nav>
-      <div className="flex items-center gap-2 max-sm:hidden" aria-hidden>
-        <span className="h-6 w-20 rounded-full border border-dashed" />
-        <span className="h-6 w-20 rounded-full border border-dashed" />
-      </div>
+
     </div>
   );
 }

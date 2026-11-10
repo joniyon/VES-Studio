@@ -48,3 +48,6 @@ profile, geological column, lithology legend. Plotly (log axes labelled 1-2-5 in
 - Persistence is browser + project file only. No accounts, no server-side projects.
 - Apparent resistivity "reported" by other tools may use the point-electrode K (differs from exact K by ~7 % at
   AB/2 = 1).
+
+## Workspace layout
+Workflow steps sit in the left sidebar. The centre canvas scrolls independently of the fixed Back/Next footer; unavailable next steps explain their prerequisite. Notifications, data checks, API errors and session status live in the right sidebar. Below desktop width, a bell button opens that sidebar; workflow labels collapse on small screens. Notifications remain available until dismissed (latest ten per session). Existing theme tokens are unchanged pending the supplied design system.

@@ -31,6 +31,7 @@ export type SavedState = {
   mapping: Mapping;
   excluded: number[];
   working?: WorkingConfig;
+  useRawData?: boolean;
   runs: { config: InversionConfig; excluded: number[] }[];
   activeRun: number | null;
   interpretation: Record<string, LayerInterp[]>;   // keyed by run_id

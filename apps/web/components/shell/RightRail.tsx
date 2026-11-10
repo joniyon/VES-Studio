@@ -1,14 +1,13 @@
 "use client";
 
 import { useState, type ComponentType } from "react";
-import { Paperclip, Settings2, SlidersHorizontal } from "lucide-react";
+import { Paperclip, SlidersHorizontal } from "lucide-react";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { EmptyState, FloatingCard } from "./panels";
 
 const CARDS: { id: string; label: string; icon: ComponentType<{ className?: string }>; empty: string }[] = [
   { id: "view", label: "View controls", icon: SlidersHorizontal, empty: "Layer and overlay toggles will appear here." },
-  { id: "config", label: "Configuration", icon: Settings2, empty: "Inversion and data-preparation settings will appear here." },
   { id: "attachments", label: "Attachments", icon: Paperclip, empty: "The uploaded file and project attachments will appear here." },
 ];
 

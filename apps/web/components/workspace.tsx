@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FlaskConical, Info, Loader2, Undo2, Upload, XCircle } from "lucide-react";
 import {
-  NO_WORKING, fetchBlob, getArrays, getLithologies, invert, parseXlsx, processData, suggestLithology, workingCurve,
+  AUTOMATIC_WORKING, NO_WORKING, fetchBlob, getArrays, getLithologies, invert, parseXlsx, processData, suggestLithology, workingCurve,
   type ArrayMeta, type ArraysResponse, type InversionConfig, type InversionResult, type Issue,
   type LayerInterp, type LithologyResponse, type Payload, type ProcessResponse, type ProcessedRow,
   type Suggestion, type Units, type WorkingConfig, type WorkingPreview,
@@ -19,7 +19,6 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -81,10 +80,11 @@ function WorkspaceInner() {
   const inFlight = useRef(false);
   const setRuns = useCallback((next: RunRecord[]) => { runsRef.current = next; setRunsState(next); }, []);
   const [activeRun, setActiveRun] = useState<number | null>(null);
-  const [working, setWorking] = useState<WorkingConfig>(NO_WORKING);
+  const [useRawData, setUseRawData] = useState(false);
+  const working: WorkingConfig = useRawData ? NO_WORKING : AUTOMATIC_WORKING;
   const [wPreview, setWPreview] = useState<WorkingPreview | null>(null);
   const [nLayers, setNLayers] = useState("3");
-  const [errPct, setErrPct] = useState("3");
+  const errPct = "3";
   const [interpretation, setInterpretation] = useState<Record<string, LayerInterp[]>>({});
   const [context, setContext] = useState("");
   const [conclusion, setConclusion] = useState("");
@@ -305,15 +305,15 @@ function WorkspaceInner() {
   // ------------------------------------------------------------------ persistence
   const snapshot = useCallback((): SavedState => ({
     format: "ves-studio-project", version: 1, saved_at: now(), project, station, upload, arrayId, units, useVI: measurement === "vi", measurement, assumeMn, mapping,
-    excluded, working, runs: runs.map((r) => ({ config: r.result.config, excluded: r.excluded })), activeRun, interpretation,
+    excluded, working, useRawData, runs: runs.map((r) => ({ config: r.result.config, excluded: r.excluded })), activeRun, interpretation,
     geologicalContext: context, conclusion, history,
-  }), [project, station, upload, arrayId, units, measurement, assumeMn, mapping, excluded, working, runs, activeRun, interpretation, context, conclusion, history]);
+  }), [project, station, upload, arrayId, units, measurement, assumeMn, mapping, excluded, working, useRawData, runs, activeRun, interpretation, context, conclusion, history]);
 
   const applyState = useCallback(async (s: SavedState, from: "session" | "file") => {
     setProject(s.project); setStation(s.station); setUpload(s.upload); setArrayId(s.arrayId);
     const mode: Measurement = s.measurement ?? (s.useVI ? "vi" : "r");
     setMeasurement(mode); setAssumeMn(!!s.assumeMn); setUnits({ ...DEFAULT_UNITS, ...s.units }); setMapping(s.mapping); setExcluded(s.excluded); setInterpretation(s.interpretation);
-    setWorking(s.working ?? NO_WORKING); setWPreview(null);
+    setUseRawData(s.useRawData ?? false); setWPreview(null);
     setContext(s.geologicalContext); setConclusion(s.conclusion); setHistory(s.history);
     setSheets([]); fileRef.current = null;
     resetResults();
@@ -360,7 +360,7 @@ function WorkspaceInner() {
     clearSaved();
     setProject(EMPTY_PROJECT); setStation(EMPTY_STATION); setUpload(null); setExcluded([]); setMapping({});
     setInterpretation({}); setContext(""); setConclusion(""); setHistory([]); setSheets([]); fileRef.current = null;
-    setUnits(DEFAULT_UNITS); setMeasurement("r"); setAssumeMn(false); setWorking(NO_WORKING); setWPreview(null); resetResults(); setError(null); setTab("project");
+    setUnits(DEFAULT_UNITS); setMeasurement("r"); setAssumeMn(false); setUseRawData(false); setWPreview(null); resetResults(); setError(null); setTab("project");
   };
 
   // ------------------------------------------------------------------ exports
@@ -683,7 +683,7 @@ function WorkspaceInner() {
 
         {/* ---------------- 4 · INVERSION ---------------- */}
         <TabsContent value="inversion" className="mt-4 grid gap-4">
-          <WorkingCurveCard value={working} onChange={setWorking} preview={previewShown} available={soundingArray} />
+          <WorkingCurveCard useRawData={useRawData} onRawDataChange={setUseRawData} preview={previewShown} available={soundingArray} disabled={busy !== null} />
           <Card>
             <CardHeader>
               <CardTitle>1D inversion</CardTitle>
@@ -694,10 +694,7 @@ function WorkspaceInner() {
                 <Label>Layers</Label>
                 <Pick label="Number of layers" value={nLayers} onChange={setNLayers} className="w-24" options={[2, 3, 4, 5, 6, 7].map((n) => ({ value: String(n), label: String(n) }))} />
               </div>
-              <div className="grid gap-2">
-                <Label>Assumed data error (%)</Label>
-                <Input aria-label="Assumed data error (%)" className="w-32" type="number" min="0.1" step="0.5" value={errPct} onChange={(e) => setErrPct(e.target.value)} />
-              </div>
+              <p className="text-xs text-muted-foreground">Assumed measurement error: {errPct}%</p>
               <Button onClick={runInvert} disabled={busy !== null}>
                 {busy === "invert" && <Loader2 className="animate-spin" />} Run inversion
               </Button>

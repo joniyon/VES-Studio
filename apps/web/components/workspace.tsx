@@ -547,7 +547,7 @@ function WorkspaceInner() {
                     return (
                       <div key={f} className="grid gap-2">
                         <Label className="flex items-center gap-1.5">
-                          {idx >= 0 ? <CheckCircle2 className="size-3.5 text-emerald-500" /> : <XCircle className="size-3.5 text-destructive" />}
+                          {idx >= 0 ? <CheckCircle2 className="size-3.5 text-success" /> : <XCircle className="size-3.5 text-destructive" />}
                           {label}
                         </Label>
                         <Pick label={`Column for ${label}`} value={String(idx)} onChange={(v) => { setMapping((m) => ({ ...m, [f]: Number(v) })); setProcessed(null); }}

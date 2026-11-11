@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Figtree, Oxanium } from "next/font/google";
 import "./globals.css";
+import { cn } from "@/lib/utils";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+const oxaniumHeading = Oxanium({subsets:['latin'],variable:'--font-oxanium'});
+
+const figtree = Figtree({subsets:['latin'],variable:'--font-figtree'});
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
@@ -26,7 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={cn("h-full", "antialiased", geistMono.variable, "font-sans", figtree.variable, oxaniumHeading.variable)}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />

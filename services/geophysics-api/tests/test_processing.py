@@ -133,18 +133,27 @@ def test_apparent_resistivity_input():
     np.testing.assert_allclose(kohm.table.apparent_resistivity, [50.0, 60.0])
 
 
-def test_unknown_mn_requires_explicit_flag_and_is_recorded():
-    df = pd.DataFrame({"ab_half": [10.0, 20.0, 40.0], "apparent_resistivity": [50.0, 55.0, 60.0]})
-    assert codes(process_dataset(df, "schlumberger")) == ["MISSING_COLUMN"]
-    res = process_dataset(df, "schlumberger", assume_point_mn=True)
-    assert not res.has_errors and "MN_ASSUMED" in codes(res, Severity.WARNING)
-    assert res.lineage["mn_half_assumed"] is True
-    assert res.table.geometric_factor.isna().all() and res.table.resistance_ohm.isna().all()
-    np.testing.assert_allclose(res.table.apparent_resistivity, [50.0, 55.0, 60.0])
-    np.testing.assert_allclose(res.table.mn_half_m, df.ab_half * 1e-3)
-    # flag is ignored when MN/2 is actually supplied, and for other arrays
-    with_mn = process_dataset(df.assign(mn_half=1.0), "schlumberger", assume_point_mn=True)
-    assert "MN_ASSUMED" not in codes(with_mn) and with_mn.lineage["mn_half_assumed"] is False
+@pytest.mark.parametrize("measurement", [
+    {"resistance": 2.0}, {"voltage": 2.0, "current": 1.0}, {"apparent_resistivity": 50.0},
+])
+def test_missing_mn_is_rejected_for_every_schlumberger_measurement_mode(measurement):
+    res = process_dataset(pd.DataFrame([{"ab_half": 10.0, **measurement}]), "schlumberger")
+    assert res.has_errors and codes(res) == ["MISSING_COLUMN"]
+    assert res.issues[0].field == "mn_half" and res.table.empty
+
+
+@pytest.mark.parametrize("measurement", [
+    {"resistance": 2.0}, {"voltage": 2.0, "current": 1.0}, {"apparent_resistivity": 50.0},
+])
+@pytest.mark.parametrize("mn", [None, "", 0])
+def test_invalid_mn_is_flagged_without_inventing_geometry_or_dropping_rows(measurement, mn):
+    rows = [{"ab_half": 10.0, "mn_half": 1.0, **measurement},
+            {"ab_half": 20.0, "mn_half": mn, **measurement}]
+    res = process_dataset(pd.DataFrame(rows), "schlumberger")
+    assert res.has_errors and res.table.source_row.tolist() == [0, 1]
+    assert res.table.qc_status[1] == "ERROR"
+    assert np.isnan(res.table.apparent_resistivity[1]) and np.isnan(res.table.geometric_factor[1])
+    assert "mn_half_assumed" not in res.lineage
 
 
 def test_bad_apparent_resistivity_values():

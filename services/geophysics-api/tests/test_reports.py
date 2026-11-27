@@ -59,13 +59,11 @@ def test_pdf_report_contents(chain):
         assert needle.lower() in text.lower(), needle
 
 
-def test_report_states_mn_assumption():
-    import numpy as np
-    from app.inversion.forward import schlumberger_forward
-    ab = np.array([1.5, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200.0])
-    df = pd.DataFrame({"ab_half": ab, "apparent_resistivity": schlumberger_forward(ab, [100, 20, 300], [2, 10])})
-    p = process_dataset(df, "schlumberger", assume_point_mn=True)
-    r = invert_station(p, InversionConfig(n_layers=3))
+def test_report_states_full_mn_conversion(chain):
+    _, r = chain
+    df = pd.read_csv(BENCH / "synthetic_schlumberger_3layer.csv")
+    p = process_dataset(df.assign(mn_half=df.mn_half * 2), "schlumberger", mn_is_full=True)
     pdf = build_report(project={"name": "X"}, station={"id": "S"}, processed=p, result=r, interpretation=[])
     text = "\n".join(pg.extract_text() for pg in PdfReader(io.BytesIO(pdf)).pages)
-    assert "point-electrode approximation" in text and "MN/2 was not supplied" in text
+    assert "full MN spacing and was halved to MN/2" in text
+    assert "MN/2 was not supplied" not in text and "mn_half_assumed" not in p.lineage

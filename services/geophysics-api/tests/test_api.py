@@ -80,10 +80,10 @@ def test_legend_endpoint():
 
 
 def test_working_curve_preview_and_inversion_with_working_config():
-    rows = [{"ab_half": a, "apparent_resistivity": r} for a, r in
+    rows = [{"ab_half": a, "mn_half": 0.1, "apparent_resistivity": r} for a, r in
             [(1.5, 94), (2, 89), (3, 75), (5, 48), (6, 40), (6, 35), (8, 30), (12, 28), (15, 29), (15, 27), (25, 32),
              (32, 38), (40, 45), (40, 41), (50, 55), (65, 70), (80, 88), (100, 110), (100, 100), (120, 115)]]
-    body = {"array": "schlumberger", "rows": rows, "assume_point_mn": True}
+    body = {"array": "schlumberger", "rows": rows}
     w = c.post("/working-curve", json={**body, "working": {"overlap": "shift", "smooth": "median", "window": 3}}).json()
     assert len(w["spacing"]) == 16 and w["n_segments"] >= 3 and w["identity"] is False and "shifted" in w["description"]
     r = c.post("/invert", json={**body, "config": {"n_layers": 3, "working": {"overlap": "average"}}}).json()
@@ -100,6 +100,47 @@ def test_mn_is_full_flag_through_api():
     rows = [{"ab_half": a, "mn_half": 1.0, "resistance": r} for a, r in [(10, 2.0), (20, 1.0), (40, 0.5)]]
     r = c.post("/process", json={"array": "schlumberger", "rows": rows, "mn_is_full": True}).json()
     assert r["lineage"]["mn_column_was_full_mn"] is True and r["rows"][0]["mn_half_m"] == 0.5
+
+
+@pytest.mark.parametrize("endpoint", [
+    "/process", "/invert", "/working-curve", "/figures/curve", "/figures/column",
+    "/export/processed.csv", "/export/layers.csv", "/report.pdf", "/draft-summary",
+])
+def test_legacy_mn_assumption_is_rejected_before_any_dataset_operation(endpoint):
+    r = c.post(endpoint, json={"array": "schlumberger", "rows": ROWS, "assume_point_mn": True})
+    assert r.status_code == 422
+    assert "no longer supported" in r.text and "actual MN/2" in r.text
+
+
+@pytest.mark.parametrize("measurement", [
+    {"resistance": 2.0}, {"voltage": 2.0, "current": 1.0}, {"apparent_resistivity": 50.0},
+])
+def test_missing_mn_cannot_be_processed_or_inverted_in_any_measurement_mode(measurement):
+    body = {"array": "schlumberger", "rows": [{"ab_half": a, **measurement} for a in (2, 4, 8, 16, 32)]}
+    processed = c.post("/process", json=body).json()
+    assert processed["has_errors"] and processed["issues"][0]["field"] == "mn_half"
+    inverted = c.post("/invert", json=body).json()
+    assert "mn_half" in inverted["error"] and "resistivity" not in inverted
+
+
+@pytest.mark.parametrize("mn", [None, "", 0])
+def test_invalid_mn_row_remains_visible_as_an_error(mn):
+    body = {"array": "schlumberger", "rows": [{"ab_half": 10, "mn_half": mn, "apparent_resistivity": 50}]}
+    r = c.post("/process", json=body).json()
+    assert r["has_errors"] and len(r["rows"]) == 1
+    assert r["rows"][0]["qc_status"] == "ERROR" and r["rows"][0]["apparent_resistivity"] is None
+
+
+def test_legacy_false_is_compatible_without_exposing_or_restoring_the_removed_option():
+    body = {"array": "schlumberger", "rows": ROWS}
+    current = c.post("/process", json=body).json()
+    legacy = c.post("/process", json={**body, "assume_point_mn": False}).json()
+    assert legacy == current and "mn_half_assumed" not in legacy["lineage"]
+    body["rows"] = [{k: v for k, v in row.items() if k != "mn_half"} for row in ROWS]
+    assert c.post("/process", json={**body, "assume_point_mn": False}).json()["has_errors"]
+    schemas = c.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("Dataset", "InvertRequest", "WorkingCurveRequest", "FigureRequest", "ReportRequest"):
+        assert "assume_point_mn" not in schemas[name]["properties"]
 
 
 def test_api_prefix_is_ignored_when_served_under_api_on_vercel(monkeypatch):

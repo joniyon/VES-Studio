@@ -114,12 +114,14 @@ def test_rejects_too_little_data():
         invert_station(few, InversionConfig(n_layers=3))
 
 
-def test_inversion_from_apparent_resistivity_with_unknown_mn(clean):
-    """Real-data path: only AB/2 and rho_a supplied, MN/2 assumed point-electrode."""
-    from app.inversion.forward import schlumberger_forward
+def test_inversion_from_apparent_resistivity_with_supplied_mn():
+    """Precomputed resistivity still requires the measured potential-electrode spacing."""
+    from app.arrays import get_array
     ab = np.array([1.5, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200.0])
-    df = pd.DataFrame({"ab_half": ab, "apparent_resistivity": schlumberger_forward(ab, TRUE_RHO, TRUE_TH)})
-    res = invert_station(process_dataset(df, "schlumberger", assume_point_mn=True),
+    mn = np.full_like(ab, 0.25)
+    df = _synthetic("schlumberger", ab_half=ab, mn_half=mn)
+    df["apparent_resistivity"] = df.pop("resistance") * get_array("schlumberger").geometric_factor(ab_half=ab, mn_half=mn)
+    res = invert_station(process_dataset(df, "schlumberger"),
                         InversionConfig(n_layers=3, error_percent=1.0))   # noise-free synthetic data
     np.testing.assert_allclose(res.resistivity, TRUE_RHO, rtol=0.05)
     np.testing.assert_allclose(res.thickness, TRUE_TH, rtol=0.10)
@@ -128,17 +130,20 @@ def test_inversion_from_apparent_resistivity_with_unknown_mn(clean):
 def _segmented_sounding(offsets=(1.0, 0.8, 1.25, 0.9, 1.1, 0.7), spike_at=None):
     from app.processing.working_curve import segment_ids
     ab = np.array([1.5, 2, 3, 5, 6, 6, 8, 12, 15, 15, 25, 32, 40, 40, 50, 65, 80, 100, 100, 120, 150, 200, 200, 250.0])
-    from app.inversion.forward import schlumberger_forward
+    from app.arrays import get_array
+    from app.inversion.forward import layered_apparent_resistivity
     seg = segment_ids(ab)
-    rho_a = schlumberger_forward(ab, TRUE_RHO, TRUE_TH) * np.array(offsets)[seg]
+    mn = 0.1 * 2.0 ** seg
+    electrodes = get_array("schlumberger").electrodes(ab, mn)
+    rho_a = layered_apparent_resistivity(*electrodes, TRUE_RHO, TRUE_TH) * np.array(offsets)[seg]
     if spike_at is not None:
         rho_a[spike_at] *= 5.0
-    return pd.DataFrame({"ab_half": ab, "apparent_resistivity": rho_a})
+    return pd.DataFrame({"ab_half": ab, "mn_half": mn, "apparent_resistivity": rho_a})
 
 
 def test_working_curve_inversion_beats_raw_on_offset_segments_and_reports_both_misfits():
     from app.processing import WorkingCurveConfig
-    p = process_dataset(_segmented_sounding(), "schlumberger", assume_point_mn=True)
+    p = process_dataset(_segmented_sounding(), "schlumberger")
     raw = invert_station(p, InversionConfig(n_layers=3, error_percent=2.0))
     shifted = invert_station(p, InversionConfig(n_layers=3, error_percent=2.0,
                                                 working=WorkingCurveConfig(overlap="shift")))
@@ -156,17 +161,16 @@ def test_average_plus_median_is_more_robust_to_outliers_than_raw_fit():
     """Measured property (see docs/science/working-curve.md): with isolated outliers, merging overlaps and
     median smoothing recovers the model better than fitting the raw readings (median over seeds)."""
     from app.processing import WorkingCurveConfig
-    from app.inversion.forward import schlumberger_forward
     df0 = _segmented_sounding(offsets=(1.0,) * 6)
     ab = df0.ab_half.to_numpy()
-    true = schlumberger_forward(ab, TRUE_RHO, TRUE_TH)
+    true = df0.apparent_resistivity.to_numpy()
     raw_err, sm_err = [], []
     for seed in range(8):
         rng = np.random.default_rng(seed)
         y = true * np.exp(rng.normal(0, 0.05, len(ab)))
         idx = rng.choice(len(ab), 3, replace=False)
         y[idx] *= np.exp(rng.choice([-1, 1], 3) * np.log(4.0))
-        p = process_dataset(pd.DataFrame({"ab_half": ab, "apparent_resistivity": y}), "schlumberger", assume_point_mn=True)
+        p = process_dataset(df0.assign(apparent_resistivity=y), "schlumberger")
         err = lambda r: np.max(np.abs(np.log(r.resistivity / TRUE_RHO)))
         raw_err.append(err(invert_station(p, InversionConfig(n_layers=3, error_percent=10.0))))
         sm_err.append(err(invert_station(p, InversionConfig(
@@ -176,7 +180,7 @@ def test_average_plus_median_is_more_robust_to_outliers_than_raw_fit():
 
 def test_working_curve_runs_are_reproducible_and_config_sensitive():
     from app.processing import WorkingCurveConfig
-    p = process_dataset(_segmented_sounding(), "schlumberger", assume_point_mn=True)
+    p = process_dataset(_segmented_sounding(), "schlumberger")
     mk = lambda **w: invert_station(p, InversionConfig(n_layers=3, working=WorkingCurveConfig(**w)))
     a, b = mk(overlap="shift"), mk(overlap="shift")
     assert a.run_id == b.run_id
@@ -190,7 +194,7 @@ def test_working_curve_rejected_for_profiling_arrays_and_too_few_points():
                                         "apparent_resistivity": np.linspace(10, 40, 16)}), "dipole_dipole")
     with pytest.raises(InversionError, match="soundings only"):
         invert_station(dd, InversionConfig(n_layers=3, working=WorkingCurveConfig(overlap="average")))
-    few = process_dataset(_segmented_sounding().head(8), "schlumberger", assume_point_mn=True)
+    few = process_dataset(_segmented_sounding().head(8), "schlumberger")
     with pytest.raises(InversionError):
         invert_station(few, InversionConfig(n_layers=5, working=WorkingCurveConfig(smooth="median")))
 
@@ -225,7 +229,7 @@ def test_multistart_never_worse_than_single_start_and_splits_convergence_from_fi
     rng = np.random.default_rng(3)
     df = _segmented_sounding(offsets=(1.0,) * 6)
     df["apparent_resistivity"] *= np.exp(rng.normal(0, 0.08, len(df)))
-    p = process_dataset(df, "schlumberger", assume_point_mn=True)
+    p = process_dataset(df, "schlumberger")
     one = invert_station(p, InversionConfig(n_layers=4, n_starts=1))
     many = invert_station(p, InversionConfig(n_layers=4))
     assert many.rms_percent <= one.rms_percent + 1e-9
@@ -247,7 +251,7 @@ def test_equivalence_ranges_contain_best_and_true_model_and_flag_unconstrained_c
 def test_equivalence_reports_no_ranges_when_points_do_not_exceed_parameters():
     from app.inversion.equivalence import confidence_factor
     assert confidence_factor(5, 3) is None and confidence_factor(6, 3) > 1
-    p = process_dataset(_segmented_sounding().iloc[:5], "schlumberger", assume_point_mn=True)
+    p = process_dataset(_segmented_sounding().iloc[:5], "schlumberger")
     e = invert_station(p, InversionConfig(n_layers=3)).equivalence
     assert e["constrained"] is False and e["layers"] == [] and "cannot constrain" in e["note"]
 

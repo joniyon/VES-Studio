@@ -8,7 +8,7 @@ import pandas as pd
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app import ENGINE_VERSION
 from app.arrays import REGISTRY, get_array
@@ -55,8 +55,18 @@ class Dataset(BaseModel):
     units: dict[str, str] = Field(default_factory=dict)
     rows: list[dict]
     excluded_rows: list[int] = Field(default_factory=list)
-    assume_point_mn: bool = False
     mn_is_full: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_legacy_mn_assumption(cls, value):
+        if isinstance(value, dict) and "assume_point_mn" in value:
+            if value["assume_point_mn"] is not False:
+                raise ValueError("The assume_point_mn option is no longer supported. Supply the actual MN/2 "
+                                 "(or full MN) spacing for every Schlumberger measurement.")
+            # Older clients sent false even with complete geometry; their data remain valid.
+            return {k: v for k, v in value.items() if k != "assume_point_mn"}
+        return value
 
 
 class InvertRequest(Dataset):
@@ -119,8 +129,8 @@ def arrays():
 
 def _process(req: Dataset):
     get_array(req.array)  # raises ValueError -> 422
-    return process_dataset(pd.DataFrame(req.rows), req.array, req.units, set(req.excluded_rows), req.assume_point_mn,
-                           req.mn_is_full)
+    return process_dataset(pd.DataFrame(req.rows), req.array, req.units, set(req.excluded_rows),
+                           mn_is_full=req.mn_is_full)
 
 
 def _config(req: InvertRequest) -> InversionConfig:

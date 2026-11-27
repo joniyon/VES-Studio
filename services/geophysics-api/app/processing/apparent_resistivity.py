@@ -17,7 +17,6 @@ from app.quality.issues import Issue, Severity
 from app.units import to_si
 
 DEFAULT_UNITS = {"distance": "m", "resistance": "ohm", "voltage": "V", "current": "A", "resistivity": "ohm-m"}
-POINT_MN_FRACTION = 1e-3   # MN/2 as a fraction of AB/2 when MN is unknown (point-electrode limit)
 JUMP_FACTOR = 3.0  # adjacent-spacing apparent-resistivity ratio that triggers a WARNING
 
 
@@ -40,8 +39,7 @@ def _fatal(msg, code, field_=None) -> ProcessedDataset:
 
 
 def process_dataset(df: pd.DataFrame, array_name: str, units: dict | None = None,
-                    excluded_rows: set[int] | frozenset[int] | None = None,
-                    assume_point_mn: bool = False,
+                    excluded_rows: set[int] | frozenset[int] | None = None, *,
                     mn_is_full: bool = False) -> ProcessedDataset:
     units = {**DEFAULT_UNITS, **(units or {})}
     arr = get_array(array_name)
@@ -55,12 +53,6 @@ def process_dataset(df: pd.DataFrame, array_name: str, units: dict | None = None
         # the supplied MN column is the full potential-electrode spacing: MN/2 = MN / 2 (recorded)
         df = df.assign(mn_half=pd.to_numeric(df["mn_half"], errors="coerce") / 2.0)
         mn_halved = True
-    point_mn = False
-    if (assume_point_mn and arr.name == "schlumberger" and "mn_half" not in df.columns
-            and "ab_half" in df.columns):
-        # MN/2 not supplied: explicit, recorded point-electrode approximation (MN/2 = 0.1 % of AB/2)
-        df = df.assign(mn_half=pd.to_numeric(df["ab_half"], errors="coerce") * POINT_MN_FRACTION)
-        point_mn = True
 
     has_r = "resistance" in df.columns
     has_vi = "voltage" in df.columns and "current" in df.columns
@@ -74,10 +66,6 @@ def process_dataset(df: pd.DataFrame, array_name: str, units: dict | None = None
                       "MISSING_COLUMN", "resistance")
 
     issues: list[Issue] = []
-    if point_mn:
-        issues.append(Issue(Severity.WARNING, "MN_ASSUMED",
-                            "MN/2 was not provided: the point-electrode approximation (MN/2 = 0.1 % of AB/2) is "
-                            "used. Supply MN/2 to account for finite potential electrodes.", None, "mn_half"))
     if mn_halved:
         issues.append(Issue(Severity.INFO, "MN_FULL_HALVED",
                             "The MN column was treated as the full MN spacing; MN/2 = MN ÷ 2 was used.", None, "mn_half"))
@@ -144,12 +132,9 @@ def process_dataset(df: pd.DataFrame, array_name: str, units: dict | None = None
     else:
         rho_a = k * resistance
     rho_a[~ok] = np.nan
-    if point_mn:
-        k[:] = np.nan                                  # K/R are not defined without the real MN
-        resistance = np.full(len(raw), np.nan)
 
     # --- measurement checks -------------------------------------------------------
-    check = rho_a if (rho_given is not None or point_mn) else resistance
+    check = rho_a if rho_given is not None else resistance
     for i in np.flatnonzero(ok):
         r = check[i]
         if not np.isfinite(r):
@@ -214,7 +199,6 @@ def process_dataset(df: pd.DataFrame, array_name: str, units: dict | None = None
         "units": units,
         "columns_used": value_cols,
         "measurement": "apparent_resistivity" if has_rho else "resistance" if has_r else "voltage_current",
-        "mn_half_assumed": point_mn,
         "mn_column_was_full_mn": mn_halved,
         "excluded_rows": sorted(i for i in excluded if 0 <= i < len(raw)),
         "references": list(arr.references),

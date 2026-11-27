@@ -6,6 +6,12 @@ Reviewed source: `832c867` · Engine: `0.6.5`
 
 Status: assessment completed; proposed application fixes are not implemented by this document.
 
+Implementation update, 27 November 2026: finding 1 is addressed in engine v0.6.6 and the web workspace by removing
+the missing-MN option entirely, including for supplied apparent resistivity. Measured MN/2 is required for all
+Schlumberger inputs. Legacy requests that enable the assumption are rejected, and saved projects that used it
+are preserved rather than replayed. The findings below describe the reviewed source; the remaining findings
+are still open. Field validation must expand beyond the initial two locations with complete measured geometry.
+
 ## Overall assessment
 
 VES Studio has a sound foundation for its intended workflow: turn field measurements into an apparent-resistivity curve, invert that curve into an electrical layer model, and help a user produce an interpreted geological column and report.

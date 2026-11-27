@@ -1,6 +1,6 @@
 # VES Studio: what the app does today (UI context)
 
-Engine v0.6.0. Web app: Next.js + shadcn/ui + Geist Mono, a single-page workspace (`apps/web/components/workspace.tsx`)
+Engine v0.6.6. Web app: Next.js + shadcn/ui, a single-page workspace (`apps/web/components/workspace.tsx`)
 talking to a FastAPI engine (`services/geophysics-api`). No accounts or database: work lives in the browser
 (autosave) and in portable project files (`*.ves.json`).
 
@@ -10,7 +10,7 @@ Later tabs unlock as work progresses (QC/Curve/Inversion need processed data; In
 | Tab | What the user does | Key outputs / states |
 |---|---|---|
 | **0 Project** | Name, location, client, researcher, survey date, status; VES station (id, lat/long with validation, elevation, notes); save/open/new project file | Processing history log (every action timestamped); autosave |
-| **1 Data** | Choose electrode array and units; choose what was measured (resistance / voltage+current / apparent resistivity); upload CSV or XLSX (sheet picker) or load the built-in synthetic sample; map columns (auto-detected, ✓/✗ per field); toggle "MN/2 unknown (point electrodes)" and "MN column is full MN"; press Process | Original file kept with SHA-256; units never assumed silently |
+| **1 Data** | Choose electrode array and units; choose what was measured (resistance / voltage+current / apparent resistivity); upload CSV or XLSX (sheet picker) or load the built-in synthetic sample; map columns (auto-detected, ✓/✗ per field); press Process | Schlumberger requires measured MN/2 in every row, including supplied apparent resistivity. No missing-MN approximation. Original file kept with SHA-256; units never assumed silently |
 | **2 QC** | Review processed table (ρa, K, QC status per row); read issues; exclude / restore points | Row status PASS / WARNING / ERROR / EXCLUDED, INFO/WARNING/ERROR issues, nothing silently dropped |
 | **3 Curve** | Log-log apparent resistivity vs spacing (hover, click-to-inspect, zoom/pan); point inspector | Original measurements remain visible alongside the prepared curve |
 | **4 Inversion** | Choose layers (2-7); Run inversion; each run is kept and listed as a chip (never overwritten) | Automatic repeated-spacing averaging and 3-point Hanning smoothing for sounding arrays; optional Use raw data toggle; fixed, disclosed 3% assumed measurement error. No advanced preparation controls. Observed vs model plot, resistivity-depth profile, layer table, fit-quality card (below). Raw-data preference is saved; historical runs retain their original settings. |
@@ -20,6 +20,17 @@ Later tabs unlock as work progresses (QC/Curve/Inversion need processed data; In
 Arrays supported: Schlumberger, Wenner, pole-pole (sounding arrays: working curve and 1D inversion are meaningful);
 dipole-dipole, pole-dipole, gradient (profiling arrays: inversion works but the UI/report warns it is of limited meaning
 as a single-location 1D model). Working-curve preparation is available for sounding arrays only.
+
+The MN/2 column selector stays available for Schlumberger data in every measurement mode. Users can choose any
+uploaded column, even when its heading is unrecognised or blank. Validate & process is disabled until all
+required fields are mapped; missing or invalid MN/2 values are flagged by the engine.
+
+Legacy Schlumberger project files marked as using assumed MN/2 are rejected before changing the current project.
+If the browser's saved session used that assumption, the workspace shows recovery controls: autosave stays paused,
+the complete original project can be downloaded, and the user can start a new project with measured MN/2 or open
+a compatible project. Old run settings are preserved rather than silently recalculated. The API also rejects
+legacy `assume_point_mn: true` requests. Its explicit `mn_is_full` conversion remains available to API clients;
+the web column mapper expects MN/2.
 
 ## What an inversion run returns (what the Inversion tab shows)
 - **Layer table:** ρ, thickness, top, bottom (last layer is a half-space) **+ new:** ρ range and depth-to-top range

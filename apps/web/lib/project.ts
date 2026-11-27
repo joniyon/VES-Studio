@@ -27,7 +27,7 @@ export type SavedState = {
   units: Units;
   useVI: boolean;                 // legacy (files saved before `measurement` existed)
   measurement?: "r" | "vi" | "rho";
-  assumeMn?: boolean;
+  assumeMn?: boolean;             // read-only legacy marker; never written by new projects
   mapping: Mapping;
   excluded: number[];
   working?: WorkingConfig;
@@ -48,6 +48,11 @@ export const EMPTY_STATION: StationMeta = {
 };
 
 const KEY = "ves-studio-project-v1";
+
+/** These projects cannot be replayed with measured geometry without changing their meaning. */
+export function usesRemovedMnAssumption(s: SavedState): boolean {
+  return s.arrayId === "schlumberger" && s.assumeMn === true;
+}
 
 export function loadSaved(): SavedState | null {
   try {

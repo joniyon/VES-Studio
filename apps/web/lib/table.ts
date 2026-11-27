@@ -45,8 +45,8 @@ export type Mapping = Record<string, number>; // canonical field -> header index
 
 export type Measurement = "r" | "vi" | "rho";
 
-export function targetFields(arr: ArrayMeta, mode: Measurement, assumeMn = false): string[] {
-  const geometry = arr.fields.map((f) => f.name).filter((f) => !(assumeMn && f === "mn_half"));
+export function targetFields(arr: ArrayMeta, mode: Measurement): string[] {
+  const geometry = arr.fields.map((f) => f.name);
   return [...geometry, ...(mode === "vi" ? ["voltage", "current"] : mode === "rho" ? ["apparent_resistivity"] : ["resistance"])];
 }
 

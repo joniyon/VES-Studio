@@ -125,7 +125,7 @@ export async function fetchBlob(path: string, payload?: unknown): Promise<Blob> 
   return res.blob();
 }
 export type Payload = {
-  array: string; units: Units; rows: Record<string, unknown>[]; excluded_rows: number[]; assume_point_mn: boolean;
+  array: string; units: Units; rows: Record<string, unknown>[]; excluded_rows: number[];
 };
 export const workingCurve = (p: Payload & { working: WorkingConfig }) =>
   post("/working-curve", p) as Promise<WorkingPreview>;

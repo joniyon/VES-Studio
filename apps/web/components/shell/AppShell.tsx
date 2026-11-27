@@ -18,11 +18,12 @@ import { STEPS, lockHint, type StepFlags, type StepId } from "./steps";
  * Owns the Tabs root, so the canvas children are the existing `TabsContent` panels. Wrap in ToastProvider.
  */
 export function AppShell({
-  tab, onTab, flags, done, projectName, stationId, runLabel, savedAt, issues, status, banners, children,
+  tab, onTab, flags, done, projectName, stationId, runLabel, savedAt, autosavePaused, issues, status, banners, children,
 }: {
   tab: string; onTab: (t: string) => void;
   flags: StepFlags; done: Record<StepId, boolean>;
   projectName: string; stationId: string; runLabel: string | null; savedAt: number | null;
+  autosavePaused?: boolean;
   issues: Issue[]; status: StatusInfo; banners?: ReactNode; children: ReactNode;
 }) {
   const index = STEPS.findIndex((step) => step.id === tab);
@@ -32,7 +33,7 @@ export function AppShell({
   return (
     <TooltipProvider>
       <Tabs orientation="vertical" value={tab} onValueChange={(v) => onTab(String(v))} className="h-dvh flex-col gap-0 overflow-hidden">
-        <TopBar projectName={projectName} savedAt={savedAt} />
+        <TopBar projectName={projectName} savedAt={savedAt} autosavePaused={autosavePaused} />
         <SubBar projectName={projectName} stationId={stationId} runLabel={runLabel} />
         <div className="relative flex min-h-0 flex-1">
           <aside aria-label="Workflow steps" className="w-16 shrink-0 overflow-y-auto border-r bg-card px-2 py-4 md:w-48"><p className="mb-4 px-3 text-xs font-semibold text-muted-foreground max-md:sr-only">WORKFLOW</p><Stepper flags={flags} done={done} /></aside>

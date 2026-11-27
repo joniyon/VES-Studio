@@ -10,13 +10,12 @@ import {
 } from "@/lib/api";
 import {
   EMPTY_PROJECT, EMPTY_STATION, clearSaved, download, loadSaved, parseProjectFile, save, sha256Hex, slug, toBase64,
-  validateStation, type HistoryEvent, type ProjectMeta, type SavedState, type StationMeta, type UploadInfo,
+  usesRemovedMnAssumption, validateStation, type HistoryEvent, type ProjectMeta, type SavedState, type StationMeta, type UploadInfo,
 } from "@/lib/project";
 import { SAMPLE_CSV } from "@/lib/sample";
 import { autoMap, buildRows, parseCsv, targetFields, type Mapping, type Measurement } from "@/lib/table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -68,7 +67,6 @@ function WorkspaceInner() {
   const [arrayId, setArrayId] = useState("schlumberger");
   const [units, setUnits] = useState<Units>(DEFAULT_UNITS);
   const [measurement, setMeasurement] = useState<Measurement>("r");
-  const [assumeMn, setAssumeMn] = useState(false);
   const [upload, setUpload] = useState<UploadInfo | null>(null);
   const [sheets, setSheets] = useState<string[]>([]);
   const fileRef = useRef<File | null>(null);
@@ -101,6 +99,8 @@ function WorkspaceInner() {
   if (!visited.has(tab as StepId)) setVisited(new Set(visited).add(tab as StepId));
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [legacySaved, setLegacySaved] = useState<SavedState | null>(null);
+  const restoringProject = useRef(false);
 
   const log = useCallback((text: string) => setHistory((h) => [...h, { t: now(), text }]), []);
 
@@ -110,16 +110,14 @@ function WorkspaceInner() {
   }, []);
 
   const arr: ArrayMeta | undefined = meta?.arrays.find((a) => a.id === arrayId);
-  const mnAssumable = arrayId === "schlumberger";
-  const fields = useMemo(() => (arr ? targetFields(arr, measurement, assumeMn && mnAssumable) : []), [arr, measurement, assumeMn, mnAssumable]);
+  const fields = useMemo(() => (arr ? targetFields(arr, measurement) : []), [arr, measurement]);
   const table = upload?.table ?? null;
   const missing = fields.filter((f) => (mapping[f] ?? -1) < 0);
   const stationErrors = useMemo(() => validateStation(station), [station]);
 
   const payload = useCallback((excl: number[] = excluded): Payload => ({
     array: arrayId, units, rows: table ? buildRows(table, mapping, fields) : [], excluded_rows: excl,
-    assume_point_mn: assumeMn && mnAssumable,
-  }), [arrayId, units, table, mapping, fields, excluded, assumeMn, mnAssumable]);
+  }), [arrayId, units, table, mapping, fields, excluded]);
 
   const run = activeRun != null ? (runs[activeRun] ?? null) : null;
   const runId = run?.result.run_id ?? null;
@@ -149,12 +147,12 @@ function WorkspaceInner() {
     setSugState(null); setColumnUrl(null);
   }, [setRuns]);
 
-  const setUploaded = (info: UploadInfo, nextArr = arr, mode: Measurement = measurement, mn = assumeMn) => {
+  const setUploaded = (info: UploadInfo, nextArr = arr, mode: Measurement = measurement) => {
     setUpload(info);
     setExcluded([]);
     resetResults();
     setError(null);
-    if (nextArr) setMapping(autoMap(info.table.headers, targetFields(nextArr, mode, mn && nextArr.id === "schlumberger")));
+    if (nextArr) setMapping(autoMap(info.table.headers, targetFields(nextArr, mode)));
     log(`Loaded ${info.file_name} (${info.table.rows.length} rows, SHA-256 ${info.sha256.slice(0, 12)}…)`);
     setTab("data");
   };
@@ -192,13 +190,13 @@ function WorkspaceInner() {
   const loadSample = async () => {
     fileRef.current = null; setSheets([]);
     const sa = meta?.arrays.find((a) => a.id === "schlumberger");
-    setArrayId("schlumberger"); setMeasurement("r"); setAssumeMn(false); setUnits(DEFAULT_UNITS);
+    setArrayId("schlumberger"); setMeasurement("r"); setUnits(DEFAULT_UNITS);
     setUploaded({ file_name: "synthetic_schlumberger_3layer.csv", sha256: await sha256Hex(SAMPLE_CSV),
-      table: parseCsv(SAMPLE_CSV), original: { kind: "text", data: SAMPLE_CSV } }, sa, "r", false);
+      table: parseCsv(SAMPLE_CSV), original: { kind: "text", data: SAMPLE_CSV } }, sa, "r");
   };
 
-  const remap = (nextArr: ArrayMeta | undefined, mode: Measurement, mn = assumeMn) => {
-    if (table && nextArr) setMapping(autoMap(table.headers, targetFields(nextArr, mode, mn && nextArr.id === "schlumberger")));
+  const remap = (nextArr: ArrayMeta | undefined, mode: Measurement) => {
+    if (table && nextArr) setMapping(autoMap(table.headers, targetFields(nextArr, mode)));
     resetResults();
   };
 
@@ -304,27 +302,29 @@ function WorkspaceInner() {
 
   // ------------------------------------------------------------------ persistence
   const snapshot = useCallback((): SavedState => ({
-    format: "ves-studio-project", version: 1, saved_at: now(), project, station, upload, arrayId, units, useVI: measurement === "vi", measurement, assumeMn, mapping,
+    format: "ves-studio-project", version: 1, saved_at: now(), project, station, upload, arrayId, units, useVI: measurement === "vi", measurement, mapping,
     excluded, working, useRawData, runs: runs.map((r) => ({ config: r.result.config, excluded: r.excluded })), activeRun, interpretation,
     geologicalContext: context, conclusion, history,
-  }), [project, station, upload, arrayId, units, measurement, assumeMn, mapping, excluded, working, useRawData, runs, activeRun, interpretation, context, conclusion, history]);
+  }), [project, station, upload, arrayId, units, measurement, mapping, excluded, working, useRawData, runs, activeRun, interpretation, context, conclusion, history]);
 
   const applyState = useCallback(async (s: SavedState, from: "session" | "file") => {
+    if (usesRemovedMnAssumption(s)) {
+      throw new Error("This project used the removed missing-MN/2 assumption and cannot be reopened for calculation. Your current project is unchanged. Keep the original file, then start a new project with measured MN/2.");
+    }
     setProject(s.project); setStation(s.station); setUpload(s.upload); setArrayId(s.arrayId);
     const mode: Measurement = s.measurement ?? (s.useVI ? "vi" : "r");
-    setMeasurement(mode); setAssumeMn(!!s.assumeMn); setUnits({ ...DEFAULT_UNITS, ...s.units }); setMapping(s.mapping); setExcluded(s.excluded); setInterpretation(s.interpretation);
+    setMeasurement(mode); setUnits({ ...DEFAULT_UNITS, ...s.units }); setMapping(s.mapping); setExcluded(s.excluded); setInterpretation(s.interpretation);
     setUseRawData(s.useRawData ?? false); setWPreview(null);
     setContext(s.geologicalContext); setConclusion(s.conclusion); setHistory(s.history);
     setSheets([]); fileRef.current = null;
     resetResults();
-    if (!s.upload) return;
+    if (!s.upload) return true;
     // Recompute results deterministically from the saved inputs.
     try {
       const arrMeta = (await getArrays()).arrays.find((a) => a.id === s.arrayId);
-      if (!arrMeta) return;
-      const mn = !!s.assumeMn && s.arrayId === "schlumberger";
-      const fs = targetFields(arrMeta, mode, mn);
-      const base = { array: s.arrayId, units: { ...DEFAULT_UNITS, ...s.units }, rows: buildRows(s.upload.table, s.mapping, fs), assume_point_mn: mn };
+      if (!arrMeta) throw new Error("This project's electrode array is not supported.");
+      const fs = targetFields(arrMeta, mode);
+      const base = { array: s.arrayId, units: { ...DEFAULT_UNITS, ...s.units }, rows: buildRows(s.upload.table, s.mapping, fs) };
       setProcessed(await processData({ ...base, excluded_rows: s.excluded }));
       const restored: RunRecord[] = [];
       for (const r of s.runs) restored.push({ result: await invert({ ...base, excluded_rows: r.excluded, config: r.config }), excluded: r.excluded });
@@ -332,13 +332,18 @@ function WorkspaceInner() {
       setActiveRun(s.activeRun != null && s.activeRun < restored.length ? s.activeRun : restored.length ? restored.length - 1 : null);
       toast({ text: from === "file" ? "Project file opened; results were recomputed from the saved data." : "Restored your last session; results were recomputed from the saved data." });
       setTab(restored.length ? "inversion" : "data");
-    } catch (e) { setError((e as Error).message); }
+      return true;
+    } catch (e) { setError((e as Error).message); return false; }
   }, [setRuns, resetResults, toast]);
 
   useEffect(() => {
     // Deferred so restoring state is not a synchronous setState inside the effect.
     const id = setTimeout(() => {
       const saved = loadSaved();
+      if (saved && usesRemovedMnAssumption(saved)) {
+        setLegacySaved(saved);
+        return; // Preserve the complete old session; do not autosave an empty replacement.
+      }
       setHydrated(true);
       if (saved) applyState(saved, "session");
     }, 0);
@@ -346,21 +351,30 @@ function WorkspaceInner() {
   }, [applyState]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || legacySaved) return;
     const t = setTimeout(() => { save(snapshot()); setSavedAt(Date.now()); }, 500);
     return () => clearTimeout(t);
-  }, [hydrated, snapshot]);
+  }, [hydrated, legacySaved, snapshot]);
 
   const importFile = async (f: File | undefined) => {
-    if (!f) return;
-    try { await applyState(parseProjectFile(await f.text()), "file"); } catch (e) { setError((e as Error).message); }
+    if (!f || restoringProject.current) return;
+    restoringProject.current = true;
+    setBusy("restore");
+    try {
+      if (await applyState(parseProjectFile(await f.text()), "file")) {
+        setLegacySaved(null); setHydrated(true); setError(null);
+      }
+    } catch (e) { setError((e as Error).message); }
+    finally { restoringProject.current = false; setBusy(null); }
   };
   const newProject = () => {
+    if (restoringProject.current) return;
     if (!window.confirm("Start a new project? The current one is removed from this browser (save a project file first if you need it).")) return;
     clearSaved();
+    setLegacySaved(null); setHydrated(true);
     setProject(EMPTY_PROJECT); setStation(EMPTY_STATION); setUpload(null); setExcluded([]); setMapping({});
     setInterpretation({}); setContext(""); setConclusion(""); setHistory([]); setSheets([]); fileRef.current = null;
-    setUnits(DEFAULT_UNITS); setMeasurement("r"); setAssumeMn(false); setUseRawData(false); setWPreview(null); resetResults(); setError(null); setTab("project");
+    setUnits(DEFAULT_UNITS); setMeasurement("r"); setUseRawData(false); setWPreview(null); resetResults(); setError(null); setTab("project");
   };
 
   // ------------------------------------------------------------------ exports
@@ -426,7 +440,7 @@ function WorkspaceInner() {
     <AppShell
       tab={tab} onTab={setTab} flags={{ processed: !!processed, hasRun: !!run }} done={done}
       projectName={project.name} stationId={station.id} runLabel={run && activeRun != null ? `Run ${activeRun + 1}` : null}
-      savedAt={savedAt} issues={issues}
+      savedAt={savedAt} autosavePaused={!!legacySaved} issues={issues}
       status={{
         api: meta ? "connected" : apiError ? "unavailable" : "checking",
         engine: String(processed?.lineage.engine_version ?? run?.result.metadata.engine_version ?? "") || undefined,
@@ -443,6 +457,25 @@ function WorkspaceInner() {
         )}
       </>}
     >
+      {legacySaved ? (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Saved project needs measured MN/2</CardTitle>
+            <CardDescription>Autosave is paused. Your original project, upload and saved run settings are preserved in this browser.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <p className="text-sm">This project used the removed missing-MN/2 assumption. Its runs cannot be recalculated without changing their meaning. Download the preserved project, then start a new project using data with measured MN/2, or open a project that already uses measured geometry.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => download(new Blob([JSON.stringify(legacySaved, null, 2)], { type: "application/json" }), `${slug(legacySaved.project.name || "ves")}_${slug(legacySaved.station.id)}.ves.json`)}>Download preserved project</Button>
+              <Button variant="outline" disabled={busy === "restore"} nativeButton={false} render={<label />}>
+                {busy === "restore" ? "Opening project…" : "Open project file"}
+                <input type="file" disabled={busy === "restore"} accept=".json,.ves.json" className="sr-only" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ""; }} />
+              </Button>
+              <Button variant="outline" disabled={busy === "restore"} onClick={newProject}>New project</Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : <>
         {/* ---------------- 0 · PROJECT ---------------- */}
         <TabsContent value="project" className="mt-4">
           <ProjectPanel project={project} station={station} errors={stationErrors} history={history}
@@ -477,15 +510,7 @@ function WorkspaceInner() {
                 <Pick label="Measured quantity" value={measurement} onChange={(v) => { setMeasurement(v as Measurement); remap(arr, v as Measurement); }}
                   options={[{ value: "r", label: "Resistance" }, { value: "vi", label: "Voltage + current" }, { value: "rho", label: "Apparent resistivity (already calculated)" }]} />
               </div>
-              {mnAssumable && (
-                <label className="flex items-start gap-2 text-sm">
-                  <Checkbox checked={assumeMn} onCheckedChange={(c) => { setAssumeMn(c === true); remap(arr, measurement, c === true); }} className="mt-0.5" />
-                  <span>
-                    MN/2 is not in my file — assume point electrodes
-                    <span className="block text-xs text-muted-foreground">Recorded in the report. Supply MN/2 for finite-electrode accuracy.</span>
-                  </span>
-                </label>
-              )}
+              {arrayId === "schlumberger" && <p className="text-sm text-muted-foreground">Measured MN/2 is required for every row, including already-calculated apparent resistivity.</p>}
               {arr && <p className="text-xs text-muted-foreground">References: {arr.references.join("; ")}</p>}
             </CardContent>
           </Card>
@@ -537,7 +562,7 @@ function WorkspaceInner() {
             <Card className="md:col-span-2">
               <CardHeader>
                 <CardTitle>Column mapping</CardTitle>
-                <CardDescription>Detected automatically — check each field is pointing at the right column.</CardDescription>
+                <CardDescription>Check the column selected for each field. Unrecognised or blank headings can be mapped manually.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -560,7 +585,7 @@ function WorkspaceInner() {
                   <Button onClick={() => runProcess()} disabled={missing.length > 0 || busy !== null}>
                     {busy === "process" && <Loader2 className="animate-spin" />} Validate & process
                   </Button>
-                  {missing.length > 0 && <span className="text-sm text-muted-foreground">Map: {missing.join(", ")}</span>}
+                  {missing.length > 0 && <span className="text-sm text-muted-foreground">Select columns for: {missing.map((f) => arr.fields.find((x) => x.name === f)?.label ?? MEASURE_LABELS[f] ?? f).join(", ")}</span>}
                 </div>
               </CardContent>
             </Card>
@@ -797,6 +822,7 @@ function WorkspaceInner() {
         <TabsContent value="export" className="mt-4">
           <ExportPanel actions={actions} hasRun={!!run} busy={busy} />
         </TabsContent>
+      </>}
     </AppShell>
   );
 }
